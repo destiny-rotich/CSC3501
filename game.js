@@ -404,7 +404,7 @@ function drawFreePlayPreview(){
   if(palette[pixel])rect(108+x*3,99+y*3,3,3,palette[pixel]);
  }));
 }
-const mapTabs=['map-tab','review-tab','free-play-tab','shop-tab'];
+const mapTabs=['map-tab','review-tab','free-play-tab','shop-tab','achievements-tab'];
 function selectMapTab(selection){
  const selected=selection===true?'review-tab':selection===false?'map-tab':selection;
  window.cpuMap.stop();held=false;buffer=0;state=selected==='map-tab'?'map':'practice';
@@ -416,9 +416,12 @@ function selectMapTab(selection){
  if(selected==='review-tab')window.cpuReview.open();else window.cpuReview.close();
  if(selected==='shop-tab')renderShop();else shopAnimations.clear();
  if(selected==='free-play-tab')drawFreePlayPreview();
+ if(selected==='achievements-tab'){
+ window.cpuAchievements?.render();
+}
  document.getElementById('free-play-best').textContent=`${freeBest} m`;
 }
-const tabPanels={'map-tab':'map-panel','review-tab':'review-panel','free-play-tab':'free-play-panel','shop-tab':'shop-panel'};
+const tabPanels={'map-tab':'map-panel','review-tab':'review-panel','free-play-tab':'free-play-panel','shop-tab':'shop-panel','achievements-tab':'achievements-panel'};
 for(const id of mapTabs){
  document.getElementById(id).addEventListener('click',()=>selectMapTab(id));
  document.getElementById(id).addEventListener('keydown',event=>{
@@ -490,6 +493,7 @@ function restoreStoryRoute(){
 }
 restoreStoryRoute();
 continueGameButton.disabled=!hasStorySave;
+window.cpuAchievements?.evaluateProgression(levelStars);
 function saveStory(){
  hasStorySave=true;
  continueGameButton.disabled=false;
@@ -499,6 +503,8 @@ function awardLevelStars(){
  const stars=Math.max(0,3-levelWrong-(levelDeaths>0?1:0));
  levelStars[stageIndex]=Math.max(levelStars[stageIndex]??0,stars);
  saveStory();
+ window.cpuAchievements?.evaluateProgression(levelStars);
+ window.cpuAchievements?.recordLevelCompletion(levelStars);
  return stars;
 }
 const stageData=()=>cpuStages[stageIndex];
@@ -607,6 +613,7 @@ function resolveBossQuestion(q,index,button,skipped=false){
  if(!correct){levelWrong++;window.cpuReview.recordMiss(q);}
  if(!skipped)attempts++;
  if(correct){if(!skipped)correctCount++;boss.hp--;boss.hitTime=.6;}
+ window.cpuAchievements?.recordAnswer({correct,skipped,automatic:equippedStyle==='felipe'&&!skipped&&button===null});
  const recovered=!correct&&automaticRecovery;
  if(recovered){if(revives===0)levelDeaths++;automaticRecovery=false;}
  const lost=!correct&&!recovered&&revives===0;
@@ -619,7 +626,13 @@ function resolveBossQuestion(q,index,button,skipped=false){
  window.cpuDialogue.write(ui.feedback,message+q.explanation);
  ui.action.hidden=false;ui.action.textContent=lost?'Retry this level':boss.hp===0?'Finish level':'Next attack';
  action=lost?()=>enterLevel(stageIndex):boss.hp===0?completeGate:askBossQuestion;
- if(boss.hp===0){boss.deathTime=0;boss.hitTime=0;ui.overlay.hidden=true;}
+ if(boss.hp===0){
+ boss.deathTime=0;
+ boss.hitTime=0;
+ ui.overlay.hidden=true;
+
+ window.cpuAchievements?.recordBossDefeat(stageIndex);
+}
  updateBossHealth();hud();ui.action.focus();window.cpuAudio?.effect(correct?'correct':'wrong');
 }
 
@@ -741,7 +754,7 @@ function openStoryMap(skipped=true){
  storyTime=0;
 }
 function showMap(arriving=false){const wasFreePlay=freePlay;if(freePlay)saveFreeBest();freePlay=false;resetBoss();window.cpuDialogue.clear();window.cpuAudio?.setScene('map');document.getElementById('level-toolbar').hidden=true;state='map';selectMapTab(false);held=false;buffer=0;ui.overlay.style.opacity='1';ui.stage.classList.remove('story-mode');ui.stage.hidden=true;ui.hud.hidden=true;ui.controls.hidden=true;ui.home.hidden=true;document.getElementById('world-map').hidden=false;window.cpuMap.show({unlocked,current:stageIndex,arriving,stars:levelStars,onEnter:enterLevel});if(wasFreePlay){selectMapTab('free-play-tab');document.getElementById('free-play-start').focus();}}
-function enterLevel(index){if(index>unlocked)return;start(index);stageIndex=index;speed=360*difficulty[index].speed;distance=stageStart(index);gateAt=distance+stageLength(index);nextSpawn=distance+850;heartNumber=1;while(heartDistance(heartNumber)*10<distance)heartNumber++;nextJumpPickup=Math.floor(distance/36000)*3600+600;if(nextJumpPickup*10<distance)nextJumpPickup+=3600;nextSlowPickup=Math.floor(distance/36000)*3600+3000;if(nextSlowPickup*10<distance)nextSlowPickup+=3600;nextGhostPickup=Math.floor(distance/36000)*3600+1800;if(nextGhostPickup*10<distance)nextGhostPickup+=3600;lesson();ui.hud.hidden=true;hud();}
+function enterLevel(index){if(index>unlocked)return;window.cpuAchievements?.beginLevel();start(index);stageIndex=index;speed=360*difficulty[index].speed;distance=stageStart(index);gateAt=distance+stageLength(index);nextSpawn=distance+850;heartNumber=1;while(heartDistance(heartNumber)*10<distance)heartNumber++;nextJumpPickup=Math.floor(distance/36000)*3600+600;if(nextJumpPickup*10<distance)nextJumpPickup+=3600;nextSlowPickup=Math.floor(distance/36000)*3600+3000;if(nextSlowPickup*10<distance)nextSlowPickup+=3600;nextGhostPickup=Math.floor(distance/36000)*3600+1800;if(nextGhostPickup*10<distance)nextGhostPickup+=3600;lesson();ui.hud.hidden=true;hud();}
 function finishStory(arriving=false){saveStory();showMap(arriving);offerMapTour();}
 const tutorial=document.getElementById('tutorial');
 const tutorialTitle=document.getElementById('tutorial-title');
@@ -827,6 +840,8 @@ ui.start.addEventListener('click',()=>{
  if(state!=='ready')return;
  if(hasStorySave&&!window.confirm('Start a new game? This resets your story levels and stars.'))return;
  levelStars.fill(null);
+ window.cpuAchievements?.beginStory();
+ window.cpuAchievements?.evaluateProgression(levelStars);
  restoreStoryRoute();
  intro();
 });
@@ -852,13 +867,17 @@ function askQuestion(isRecovery=false){
  state='quiz';recovery=isRecovery;const q=cpuQuestions[nextQuestion()];
  modal((gate?'SECTOR GATE':'BUG ENCOUNTER')+(isRecovery?' / RECOVERY':' / CPU CHECK'),q.question,isRecovery?'One more chance. Use the explanation you just learned.':gate?'Prove what you learned to open the next sector.':'The bug caught you. Answer to escape. A wrong answer gives you an explanation and one recovery question.','',null);
  q.options.forEach((option,i)=>{const button=document.createElement('button');button.textContent=String.fromCharCode(65+i)+'. '+option;button.addEventListener('click',()=>{
- if(state!=='quiz')return;hideSkip();const correct=i===q.correctAnswer;if(!correct){levelWrong++;window.cpuReview.recordMiss(q);}if(!isRecovery){attempts++;if(correct)correctCount++;}state=correct?'saved':isRecovery?'over':'review';
+ if(state!=='quiz')return;hideSkip();const correct=i===q.correctAnswer;if(!correct){levelWrong++;window.cpuReview.recordMiss(q);}if(!isRecovery){attempts++;if(correct)correctCount++;}state=correct?'saved':isRecovery?'over':'review'; window.cpuAchievements?.recordAnswer({
+ correct,
+ recovery:isRecovery
+});
  [...ui.answers.children].forEach((b,n)=>{b.disabled=true;if(n===q.correctAnswer)b.classList.add('correct');});if(!correct)button.classList.add('wrong');
  ui.eyebrow.textContent=correct?'SIGNAL RESTORED':isRecovery?'SIGNAL LOST':'LEARN / TRY AGAIN';window.cpuDialogue.write(ui.feedback,(correct?'Correct. ':isRecovery?'Run ended. ':'Study this: ')+q.explanation);
  if(!correct&&automaticRecovery){automaticRecovery=false;ui.action.hidden=false;ui.action.textContent='Automatic recovery';action=()=>gate?completeGate():clearRunway();ui.action.focus();window.cpuAudio?.effect('wrong');return;}
  ui.action.hidden=false;ui.action.textContent=correct?(gate?'Open gate':'Escape the bug'):isRecovery?'Retry this level':'Try recovery question';action=correct?(gate?completeGate:clearRunway):isRecovery?()=>enterLevel(stageIndex):()=>askQuestion(true);ui.action.focus();window.cpuAudio?.effect(correct?'correct':'wrong');
  });ui.answers.append(button);});hideWrongAnswers(q,[...ui.answers.children]);[...ui.answers.children].find(button=>!button.disabled)?.focus();
- offerSkip(()=>{if(gate)completeGate();else clearRunway();});
+ offerSkip(()=>{window.cpuAchievements?.recordAnswer({ skipped:true});if(gate)completeGate();else clearRunway();
+});
 }
 function crash(lethal=false){if(state!=='running')return;if(freePlay){if(equippedStyle==='football'&&revives>3){revives--;clearRunway();hud();return;}if(automaticRecovery){automaticRecovery=false;clearRunway();hud();return;}saveFreeBest();state='over';hud();window.cpuAudio?.effect('stuck');modal('FREE PLAY / RUN OVER',lethal?'You hit the tunnel ceiling.':'The bug caught you.',`Distance: ${Math.floor(distance/10)} m. High score: ${freeBest} m.`,'Play again',startFreePlay);return;}if(lethal)revives=0;window.cpuAudio?.effect('stuck');save();if(revives===0&&automaticRecovery){levelDeaths++;automaticRecovery=false;clearRunway();hud();return;}if(revives===0){state='over';hud();modal('SYSTEM / GAME OVER',lethal?'You hit the tunnel ceiling.':'No revives left.',`Your run ended at ${Math.floor(distance/10)} m.`,'Retry this level',()=>enterLevel(stageIndex));return;}revives--;gate=false;hud();askQuestion();}
 function press(){if(state==='running'){if(!held){window.cpuAudio?.effect('jump');if(doubleJump>0&&!grounded&&!airJumpUsed){vy=-830;airJumpUsed=true;buffer=0;held=true;return;}}held=true;buffer=.12;}}
@@ -949,7 +968,9 @@ function step(dt){if(state!=='confirm-leave'&&introEntry<=0)window.cpuDialogue.u
  const before=boss.deathTime;boss.deathTime+=dt;
  if(before<BOSS_SHOT_TIME&&boss.deathTime>=BOSS_SHOT_TIME)window.cpuAudio?.effect('splat');
  if(before<BOSS_DEATH_DURATION&&boss.deathTime>=BOSS_DEATH_DURATION){ui.overlay.hidden=false;ui.action.focus();}
- }}return;}if(state!=='running')return;doubleJump=Math.max(0,doubleJump-dt);ghostTime=Math.max(0,ghostTime-dt);slowTime=Math.max(0,slowTime-dt);jumpNotice=Math.max(0,jumpNotice-dt);elapsed+=dt;speed=slowTime>0?360*.9:(360+260*(1-Math.exp(-elapsed/100)))*difficulty[stageIndex].speed;distance+=speed*dt;invincible=Math.max(0,invincible-dt);buffer=Math.max(0,buffer-dt);
+ }}return;}if(state!=='running')return;doubleJump=Math.max(0,doubleJump-dt);ghostTime=Math.max(0,ghostTime-dt);slowTime=Math.max(0,slowTime-dt);jumpNotice=Math.max(0,jumpNotice-dt);elapsed+=dt; speed=slowTime>0?360*.9:(360+260*(1-Math.exp(-elapsed/100)))*difficulty[stageIndex].speed;distance+=speed*dt;invincible=Math.max(0,invincible-dt);buffer=Math.max(0,buffer-dt); if(!freePlay){
+ window.cpuAchievements?.recordPlayTime(dt);
+}
  if(grounded&&(held||buffer>0)){vy=-830;buffer=0;grounded=false;}
  const wasGrounded=grounded;
  const previousBottom=y+SIZE;vy+=2400*dt;y+=vy*dt;
@@ -970,7 +991,31 @@ function step(dt){if(state!=='confirm-leave'&&introEntry<=0)window.cpuDialogue.u
  }
  for(const o of obstacles)if(o.popup&&o.x-(X+SIZE)<=speed*1.35)o.rise=Math.min(1,(o.rise??0)+dt/.25);
  obstacles=obstacles.filter(o=>o.x+o.w>-30);platforms=platforms.filter(o=>o.x+o.w>-30);gaps=gaps.filter(o=>o.x+o.w>-30);
- updateJumpPickups();updateSlowPickups();updateGhostPickups();if(!freePlay)updatePickups();
+const previousPowerUps={
+ doubleJump,
+ slowTime,
+ ghostTime
+};
+
+updateJumpPickups();
+updateSlowPickups();
+updateGhostPickups();
+
+if(!freePlay){
+ if(doubleJump>previousPowerUps.doubleJump){
+  window.cpuAchievements?.recordPowerUp();
+ }
+
+ if(slowTime>previousPowerUps.slowTime){
+  window.cpuAchievements?.recordPowerUp();
+ }
+
+ if(ghostTime>previousPowerUps.ghostTime){
+  window.cpuAchievements?.recordPowerUp();
+ }
+
+ updatePickups();
+}
  grounded=false;
  const left=X+6,right=X+SIZE-6;
  // Resolve the wire as one walkable surface, rather than colliding with
