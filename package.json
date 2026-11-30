@@ -4,8 +4,8 @@
     "description": "",
     "main": "index.js",
     "scripts": {
-        "test": "node --test game.test.cjs",
-        "test:browser": "playwright test"
+    "test": "node --test game.test.cjs achievements.test.cjs",
+    "test:browser": "playwright test"
     },
     "keywords": [],
     "author": "",
